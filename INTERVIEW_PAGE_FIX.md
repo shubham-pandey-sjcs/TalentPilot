@@ -1,0 +1,1 @@
+Interview questions and answer forms now render even if the saved-answer history endpoint fails. Final-decision API errors are isolated from question rendering. The review screen opens this page using Open questions & record answers. Live PostgreSQL testing remains necessary.

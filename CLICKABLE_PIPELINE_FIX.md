@@ -1,0 +1,1 @@
+Fixes: pipeline Add Candidates visible by default, real clickable step controls with gating, cache-busted CSS/JS, recovery when navigating to a blank pipeline. Existing API and database unchanged. Test against your live backend.

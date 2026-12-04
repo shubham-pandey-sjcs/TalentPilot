@@ -1,0 +1,1 @@
+Fixes JavaScript ReferenceError: field is not defined by using an interview-scoped field helper. Removes raw resume passage UUID references from the review UI. Preserves approval, question, answer, and decision endpoints. Browser syntax verified; live PostgreSQL integration not tested.

@@ -1,0 +1,1 @@
+Review stage now displays approval independently of question loading, includes a clear return to candidate selection, and explains when approval is disabled because the AI evaluation is incomplete. Interview question fetch failures no longer hide the approval section. No second AI evaluation is triggered by refresh.

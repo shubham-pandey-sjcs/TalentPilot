@@ -1,0 +1,1 @@
+Interview questions now appear directly in Step 4 Review. The question endpoint returns existing AI questions or generates deterministic, job-specific questions from saved evaluation and job criteria without an external AI call. Approved candidates can open Step 5 to record answers. Existing journey checkpoints and database are preserved.

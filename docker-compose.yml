@@ -1,0 +1,18 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: talentpilot
+      POSTGRES_PASSWORD: talentpilot_dev
+      POSTGRES_DB: talentpilot
+    ports:
+      - "5433:5432"
+    volumes:
+      - talentpilot_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U talentpilot -d talentpilot"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+volumes:
+  talentpilot_pgdata:
