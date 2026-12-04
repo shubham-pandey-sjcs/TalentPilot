@@ -140,7 +140,18 @@ def start_candidate_journey(payload: JourneyStart, request: Request):
     except Exception as exc:
         import logging
         logging.getLogger(__name__).exception('Candidate evaluation failed for workflow %s',workflow_id)
-        update_journey(workflow_id,'failed','AI evaluation failed; check server logs with workflow ID '+workflow_id)
+        # Store a safe diagnostic category, never raw provider responses or credentials.
+        diagnostic = type(exc).__name__
+        error_text = str(exc).lower()
+        if '429' in error_text or 'rate limit' in error_text or 'quota' in error_text:
+            diagnostic = 'AI provider rate limit or quota exceeded'
+        elif 'timeout' in error_text or 'timed out' in error_text:
+            diagnostic = 'AI provider request timed out'
+        elif 'embedding' in error_text:
+            diagnostic = 'Embedding request failed'
+        elif 'checkpoint' in error_text:
+            diagnostic = 'Workflow checkpoint error'
+        update_journey(workflow_id,'failed',diagnostic+'; workflow ID '+workflow_id)
         raise HTTPException(502,detail={'code':'EVALUATION_FAILED','message':'AI evaluation could not be completed. Please retry or contact the administrator.','workflow_id':workflow_id}) from exc
 
 @app.post("/workflows/start",status_code=201)
