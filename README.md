@@ -1,43 +1,101 @@
 # TalentPilot AI
+### Agentic AI-Powered Recruitment & Candidate Evaluation Platform
 
-LangGraph + Gemini + pgvector + PDF resume ingestion. Five nodes, durable PostgreSQL checkpoints, human approval and simulated outreach.
+**AgentForge 2026 Hackathon Submission**
 
-## Upgrade from Phase 1 (Windows PowerShell)
+TalentPilot AI is an AI-assisted recruitment platform designed to simplify technical hiring through intelligent job creation, evidence-based résumé evaluation, personalized interview questions, and structured hiring decisions.
 
-**Back up your Phase 1 folder and database before upgrading.** The archive is a complete replacement project; copy it into a new folder `talentpilot`.
+## Key Features
 
-1. Copy `.env.example` to `.env`; insert a Gemini API key. Do not commit `.env`.
-2. `docker compose up -d` — uses `pgvector/pgvector:pg16`, compatible with an existing PostgreSQL 16 data volume if you retain the original Compose project/volume. To retain your Phase 1 volume, run Compose from the original project folder with the updated compose file; otherwise a new project folder creates a new database volume.
-3. `py -3.12 -m venv .venv`
-4. `.\.venv\Scripts\python.exe -m pip install -r requirements.txt`
-5. `.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000`
-6. Open `http://localhost:8000/docs`.
+- **AI Job Builder:** Define job requirements, technical skills, experience, and evaluation criteria.
+- **Intelligent Résumé Screening:** Analyze candidates against specific job requirements.
+- **Evidence-Based Evaluation:** Identify matching skills and potential gaps using résumé evidence.
+- **AI Interview Planning:** Generate job-specific and candidate-specific technical questions.
+- **Evaluation Decisions:** Approve or reject candidates before proceeding to interviews.
+- **Interview Management:** Record answers, ratings, and feedback.
+- **Candidate Re-evaluation:** Create new assessment attempts while preserving previous results.
+- **Decision History:** Track hiring outcomes and decision updates.
+- **Job Management:** Configure job expiry, archive jobs, and manage active positions.
+- **Candidate Directory:** Reuse candidate profiles across multiple job applications.
 
-### Using uv
+## Technology Stack
 
-Run `uv sync` to create the project environment and install dependencies, then start the app with `uv run uvicorn app.main:app --reload --port 8000`. Run tests with `uv run pytest -q`.
+| Component | Technology |
+|---|---|
+| Backend | Python, FastAPI |
+| AI Workflow | LangGraph |
+| LLM | OpenRouter / Google Gemini integration |
+| Database | PostgreSQL |
+| Vector Database | pgvector |
+| PDF Processing | PyMuPDF |
+| Frontend | HTML, CSS, JavaScript |
+| Infrastructure | Docker Compose |
 
-For the easiest upgrade, stop Phase 1 FastAPI, copy the Phase 2 `app`, `requirements.txt`, `docker-compose.yml` and `.env.example` into the existing Phase 1 folder (keep your `.env` and add GEMINI_API_KEY). Run `docker compose up -d` there to reuse the existing PostgreSQL volume. **Do not run `docker compose down -v`.**
+## Architecture
 
-## Test workflow
+Recruiter Dashboard  
+↓  
+FastAPI Backend  
+↓  
+LangGraph AI Workflow  
+↓  
+Job Analysis → Evidence Retrieval → Candidate Evaluation → Interview Planning  
+↓  
+Evaluation Approval → Interview → Final Decision  
+↓  
+PostgreSQL + pgvector
 
-1. `POST /candidates/upload` using multipart `name` and `file` fields. Supply the actual candidate name; the literal `Candidate Name` placeholder is rejected. Repeat for 2 PDF resumes. Save each `candidate_id`.
-2. `POST /workflows/start` with JSON:
-   `{"job_description":"Senior Java Spring Boot engineer with PostgreSQL and Docker experience", "candidate_ids":["<first-id>","<second-id>"]}`
-3. Inspect `waiting_for_approval` and evidence with `chunk_id`, `page_number`, `content`, `distance`.
-4. `GET /workflows/{workflow_id}` and `/history`.
-5. `POST /workflows/{workflow_id}/resume` with `{"decision":"approve","candidate":"<first-id>"}`.
+## Getting Started
 
-## Run tests
+1. Clone the repository.
+2. Create a Python virtual environment.
+3. Install dependencies:
 
-Run `.\.venv\Scripts\python.exe -m pytest -q`. The checkpoint recovery test uses PostgreSQL at `DATABASE_URL` (or the local Compose default) and verifies state recovery with a newly opened checkpointer.
+   `pip install -r requirements.txt`
 
-## Caveats
+4. Create `.env` using `.env.example` and configure your own credentials.
+5. Start PostgreSQL:
 
-- This MVP uses vector retrieval, not yet hybrid BM25/reranking. Candidate IDs isolate retrieval by resume.
-- Candidate evaluations are evidence-based qualitative summaries, not validated hiring scores. Human review required.
-- PDF text extraction supports text PDFs; scanned PDFs need OCR later.
-- Uploaded resume contents are persisted as text chunks, not raw PDFs.
-- External API calls are synchronous; rate limits may produce 429 errors. Retrying `/workflows/start` creates a new workflow; use existing workflow ID to inspect failures and do not repeat unnecessarily.
-- Gemini API usage incurs quota and potentially billing; do not upload sensitive resumes without authorization.
-- This is a local development MVP; add auth, encryption, robust retries, observability and evals before real-world use.
+   `docker compose up -d`
+
+6. Run the backend:
+
+   `python -m uvicorn app.main:app --reload --port 8000`
+
+7. Open the application:
+
+   `http://localhost:8000/dashboard/`
+
+## Demo
+
+Add your recorded product demonstration here.
+
+**Demo Video:** [Add video link]
+
+## Screenshots
+
+Add screenshots of:
+- Welcome dashboard
+- AI Job Builder
+- Candidate evaluation
+- Interview questions
+- Final hiring decision
+- Admin job management
+
+## Important Notes
+
+TalentPilot AI is a hackathon prototype. Evaluation scores are estimates, not official employer ATS results. Hiring decisions remain under recruiter control, and candidate outreach is simulated.
+
+## Future Improvements
+
+- Recruiter authentication and role-based access
+- Interview scheduling and calendar integration
+- Advanced evaluation analytics
+- More robust AI evaluation and monitoring
+- Production-grade security and deployment
+
+## Team
+
+**Team / Developer:** shubham pandey
+
+**Hackathon:** AgentForge 2026
