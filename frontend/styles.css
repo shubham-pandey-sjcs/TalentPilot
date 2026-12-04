@@ -105,3 +105,13 @@
 #page-pipeline #pipelineCandidates:not([hidden]){display:block}
 
 .pipeline-directory-heading{margin-top:2rem;margin-bottom:.5rem}.pipeline-candidate input:disabled{cursor:not-allowed;opacity:.35}.pipeline-candidate:has(input:disabled){opacity:.8}.pipeline-candidate button{margin-left:auto;flex-shrink:0}
+
+/* Accessible AI evaluation progress indicator */
+.evaluation-progress{display:flex;align-items:center;gap:12px;margin:14px 0;padding:13px 16px;border:1px solid #46638a;border-radius:12px;background:#17283c;color:#dcecff;font-weight:600}
+.evaluation-spinner{display:inline-block;flex:none;width:19px;height:19px;border:3px solid #5b7197;border-top-color:#a9baff;border-radius:50%;animation:tp-spin .85s linear infinite}
+.evaluation-progress.evaluation-failed{border-color:#a65c63;background:#321e2b;color:#ffe1e1}
+@keyframes tp-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.evaluation-spinner{animation:none;border-style:dashed}}
+
+/* Home and admin job controls */
+.home-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:20px}.home-action{text-align:left;display:flex;flex-direction:column;gap:12px;padding:26px;background:#1a2741;border:1px solid #394967;border-radius:16px;color:#f0f5ff;cursor:pointer}.home-action strong{font-size:20px}.home-action span{color:#aabbd4}.home-action:hover{border-color:#9d88fa;background:#243357}.job-admin-box{margin-top:24px}.job-admin-row{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid #394967}.job-admin-row>div{min-width:240px;flex:1}.job-admin-row small{display:block;color:#aabbd4;margin-top:6px;overflow-wrap:anywhere}.job-admin-row input{padding:10px;border-radius:8px;background:#121d31;color:white;border:1px solid #52617b}@media(max-width:700px){.home-actions{grid-template-columns:1fr}}

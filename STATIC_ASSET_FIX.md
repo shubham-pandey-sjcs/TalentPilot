@@ -1,0 +1,1 @@
+Fix: /dashboard/{page} previously intercepted /dashboard/styles.css and /dashboard/app.js, returning HTML instead of CSS/JS. Exact static asset routes now precede the SPA page route. Test /dashboard/styles.css (text/css), /dashboard/app.js (JavaScript), /dashboard/define-job (HTML).

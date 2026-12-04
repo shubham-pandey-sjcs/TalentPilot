@@ -253,18 +253,34 @@ $('teamBtn').addEventListener('click',async()=>{
 });
 
 // Phase 4.1: dedicated application workspaces.
-const PAGE_IDS=['jobs','pipeline','overview','candidates','selected','discovery','team','comparison','evaluation','mission','approvals','admin'];
-function navigate(name){
- const page=PAGE_IDS.includes(name)?name:'pipeline';
+const PAGE_IDS=['home','jobs','pipeline','overview','candidates','selected','discovery','team','comparison','evaluation','mission','approvals','admin'];
+// Clean, shareable routes. Legacy #routes and tracking query strings are normalized.
+const ROUTE_NAMES={jobs:'define-job',selected:'selected',pipeline:'pipeline',home:'',candidates:'candidates',admin:'admin'};
+const NAME_BY_ROUTE=Object.fromEntries(Object.entries(ROUTE_NAMES).map(([key,value])=>[value,key]));
+function routeFromUrl(){
+ const legacy=window.location.hash.replace(/^#\/?/,'').trim();
+ if(legacy){return PAGE_IDS.includes(legacy)?legacy:(NAME_BY_ROUTE[legacy]||'home');}
+ const tail=window.location.pathname.replace(/\/+$/,'').replace(/^\/dashboard\/?/,'');
+ return NAME_BY_ROUTE[tail]|| (PAGE_IDS.includes(tail)?tail:'home');
+}
+function canonicalPath(page){return '/dashboard/'+(ROUTE_NAMES[page]??page);}
+function navigate(name,{updateUrl=true}={}){
+ const page=PAGE_IDS.includes(name)?name:'home';
  PAGE_IDS.forEach(id=>{const el=$('page-'+id);if(el)el.hidden=id!==page;});
  document.querySelectorAll('[data-page]').forEach(a=>{a.classList.toggle('active',a.dataset.page===page);a.setAttribute('aria-current',a.dataset.page===page?'page':'false')});
- if(location.hash!=='#'+page)history.replaceState(null,'','#'+page);
+ // Do not carry utm_source or other tracking parameters into internal navigation.
+ if(updateUrl && window.location.pathname+window.location.search+window.location.hash!==canonicalPath(page)){
+   history.pushState({page},'',canonicalPath(page));
+ }
+ if(page==='jobs'){$('pipelineJob').hidden=false;}
+ if(page==='pipeline'){pipeline.selected.clear();pipeline.journeys.clear();pipelineStep(2);pipelineLoadJobSuggestions();}
  window.scrollTo({top:0,behavior:'instant'});
 }
 document.querySelectorAll('[data-page]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();navigate(a.dataset.page)}));
 document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>navigate(b.dataset.go)));
-window.addEventListener('hashchange',()=>navigate(location.hash.slice(1)));
-navigate(['','overview'].includes(location.hash.slice(1))?'pipeline':location.hash.slice(1));
+window.addEventListener('popstate',()=>navigate(routeFromUrl(),{updateUrl:false}));
+window.addEventListener('hashchange',()=>navigate(routeFromUrl()));
+// Initial route is applied after pipeline state is initialized.
 
 // Phase 4.2 — Admin retention console. Key remains only in this tab's input.
 function adminHeaders(){const key=$('adminKey').value.trim();if(!key)throw Error('Enter admin API key first.');return {'X-Admin-Key':key}}
@@ -293,7 +309,7 @@ $('loadAdminCandidates').addEventListener('click',async()=>{
 // Phase 4.5 — Candidate-specific, persisted evaluation journeys.
 const journeyStages=[['started','Resume indexed'],['job_analyzed','Job analyzed'],['evidence_retrieved','Evidence retrieved'],['evaluated','AI evaluation'],['interview_planned','Questions generated'],['approval_recorded','Human decision'],['completed','Workflow completed']];
 const journeyIndex=stage=>Math.max(0,journeyStages.findIndex(x=>x[0]===stage));
-function journeyBadge(stage,status){return status==='failed'?'Failed':status==='waiting_for_approval'?'Awaiting human review':status==='completed'?'Completed':(journeyStages.find(x=>x[0]===stage)?.[1]||status||'Started');}
+function journeyBadge(stage,status){return status==='failed'?'Failed':status==='waiting_for_approval'?'Awaiting approval':status==='completed'?'Completed':(journeyStages.find(x=>x[0]===stage)?.[1]||status||'Started');}
 function journeySteps(stage,status){const box=make('div',null,'journey-steps');const active=journeyIndex(stage);journeyStages.forEach(([key,label],i)=>{const item=make('div',null,'journey-step '+(i<=active?'done':'upcoming')+(i===active?' now':''));item.append(make('span',i<active?'✓':String(i+1),'journey-number'),make('span',label));box.append(item)});return box;}
 async function renderCandidateJourney(candidate,root){
  root.replaceChildren();const intro=make('div',null,'journey-hero');intro.append(make('span','AGENTIC RECRUITMENT PIPELINE','profile-eyebrow'),make('h3','One candidate. A complete, traceable journey.'),make('p','Assign a role, run the LangGraph agents, inspect the assessment and tailored questions, then make a human decision. Every evaluation is saved separately.'));root.append(intro);
@@ -418,7 +434,7 @@ const pipelineKey='talentpilot.pipeline.draft.v2.single-candidate';
 function pipelineSave(){try{localStorage.setItem(pipelineKey,JSON.stringify({job:pipeline.job,selected:[...pipeline.selected]}))}catch(_){}}
 function pipelineStep(n){
  pipeline.highestStep=Math.max(pipeline.highestStep||2,n);
- for(let i=2;i<=5;i++) {const element=$('pipeline'+['','Job','Candidates','Screen','Review','Interview'][i]);if(element)element.hidden=i!==n;} $('pipelineJob').hidden=false;$('pipelineThanks').hidden=true;
+ for(let i=2;i<=5;i++) {const element=$('pipeline'+['','Job','Candidates','Screen','Review','Interview'][i]);if(element)element.hidden=i!==n;} $('pipelineThanks').hidden=true;
  document.querySelectorAll('#pipelineProgress [data-step]').forEach(el=>{const i=Number(el.dataset.step);el.classList.toggle('active',i===n);el.classList.toggle('done',i<n);el.disabled=i>(pipeline.highestStep||2);el.setAttribute('aria-current',i===n?'step':'false')});
 }
 document.querySelectorAll('#pipelineProgress [data-step]').forEach(button=>button.addEventListener('click',async()=>{
@@ -517,14 +533,51 @@ $('pipelineEditJob').onclick=()=>navigate('jobs');$('pipelineCreateJob').onclick
 $('pipelineUploadForm').onsubmit=async e=>{e.preventDefault();if(!pipeline.job?.id){msg('pipelineCandidateMessage','Choose a job from the suggestions first.',true);return}const button=e.submitter;button.disabled=true;msg('pipelineCandidateMessage','Uploading and indexing resume…');try{const fd=new FormData();fd.append('name',$('pipelineCandidateName').value.trim());fd.append('file',$('pipelineResume').files[0]);const uploaded=await api('/candidates/upload',{method:'POST',body:fd});const id=uploaded.id||uploaded.candidate_id;pipeline.selected.clear();pipeline.selected.add(id);pipeline.journeys.clear();await api('/hiring/jobs/'+encodeURIComponent(pipeline.job.id)+'/candidates/'+encodeURIComponent(id),{method:'POST'});pipelineSave();await loadCandidates();pipelineCandidatesRender();$('pipelineUploadForm').reset();msg('pipelineCandidateMessage','Resume indexed and added to this job.')}catch(err){msg('pipelineCandidateMessage',err.message,true)}finally{button.disabled=false}};
 $('pipelineNext').onclick=async()=>{if(!pipeline.job?.id){msg('pipelineCandidateMessage','Choose a job first.',true);return}if(pipeline.selected.size!==1){msg('pipelineCandidateMessage','Select exactly one candidate before screening.',true);return}await pipelineCandidatesRender();if(pipeline.selected.size!==1){msg('pipelineCandidateMessage','Choose an eligible candidate for this job.',true);return}pipelineScreenRender();pipelineStep(3)};
 function pipelineScreenRender(){const root=$('pipelineScreenList');root.replaceChildren();for(const id of pipeline.selected){const c=allCandidates.find(x=>x.id===id);const item=make('div',null,'pipeline-candidate');item.append(make('strong',c?.name||id),make('span','Ready for role-specific evaluation','muted'));root.append(item)}}
-$('pipelineRun').onclick=async()=>{const btn=$('pipelineRun');btn.disabled=true;const out=$('pipelineResults');out.replaceChildren();let success=0;for(const id of pipeline.selected){const c=allCandidates.find(x=>x.id===id);const panel=make('article',null,'pipeline-result');panel.append(make('h3',c?.name||'Candidate'));const status=make('p','Analyzing CV…','muted');panel.append(status);out.append(panel);try{
- await api('/hiring/jobs/'+encodeURIComponent(pipeline.job.id)+'/candidates/'+encodeURIComponent(id),{method:'POST'});const analysis=await api('/resume-intelligence/candidates/'+encodeURIComponent(id)+'/review',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({job_description:pipeline.job.jd,target_role:pipeline.job.role,ai_suggestions:false})});
- status.textContent='Resume analysis complete. Running evidence-backed evaluation and interview planning…';renderDetailedResumeReport(analysis,panel);
- const retry=pipeline.forceReevaluation===id;const existing=retry?null:(await api('/journeys/candidate/'+encodeURIComponent(id))).find(j=>j.job_id===pipeline.job.id&&j.status!=='failed');
- const journey=existing||await api('/journeys/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({candidate_id:id,job_id:pipeline.job.id,role_title:pipeline.job.role,job_description:pipeline.job.jd,job_config:pipeline.job.config})});
- pipeline.journeys.set(id,journey);if(retry)pipeline.forceReevaluation=null;status.textContent=(existing?'Saved evaluation reused':'Evaluation completed')+' · '+(journey.status||'Processing');success++;
- const action=profileAction('Review candidate & interview questions',async()=>{pipelineStep(4);await pipelineReviewRender()},'primary-btn');panel.append(action);
- }catch(err){status.textContent='Evaluation failed: '+err.message;status.classList.add('error')}}btn.disabled=false;$('pipelineReviewNext').hidden=success===0;msg('pipelineScreenMessage',success+' of '+pipeline.selected.size+' candidate evaluations created. Continue to human review, or open Candidates to see job-specific statuses.');await loadCandidates();};
+// Keep progress visible while the synchronous AI workflow is running. The request
+// can take time because several LLM calls and retrieval steps are performed.
+function evaluationProgress(container,label){
+ const wrap=make('div',null,'evaluation-progress');wrap.setAttribute('role','status');wrap.setAttribute('aria-live','polite');
+ const spinner=make('span',null,'evaluation-spinner');spinner.setAttribute('aria-hidden','true');
+ const message=make('span',label||'AI evaluation in progress…');wrap.append(spinner,message);container.append(wrap);
+ return {wrap,message,done(text,failed=false){spinner.remove();wrap.classList.toggle('evaluation-failed',failed);message.textContent=text}};
+}
+async function pipelineLatestJourney(id){
+ const journeys=await api('/journeys/candidate/'+encodeURIComponent(id));
+ return journeys.filter(j=>String(j.job_id)===String(pipeline.job.id)).sort((a,b)=>new Date(b.created_at)-new Date(a.created_at))[0]||null;
+}
+$('pipelineRun').onclick=async()=>{
+ const btn=$('pipelineRun');if(btn.disabled)return;btn.disabled=true;
+ const out=$('pipelineResults');out.replaceChildren();let success=0;
+ const selectedIds=[...pipeline.selected];
+ for(const id of selectedIds){
+  const c=allCandidates.find(x=>x.id===id),panel=make('article',null,'pipeline-result');
+  panel.append(make('h3',c?.name||'Candidate'));out.append(panel);
+  const progress=evaluationProgress(panel,'Step 1/3 · Analyzing résumé…');
+  try{
+   await api('/hiring/jobs/'+encodeURIComponent(pipeline.job.id)+'/candidates/'+encodeURIComponent(id),{method:'POST'});
+   const analysis=await api('/resume-intelligence/candidates/'+encodeURIComponent(id)+'/review',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({job_description:pipeline.job.jd,target_role:pipeline.job.role,ai_suggestions:false})});
+   progress.message.textContent='Step 2/3 · Evaluating job evidence and generating interview questions…';
+   renderDetailedResumeReport(analysis,panel);
+   const retry=pipeline.forceReevaluation===id;
+   const existing=retry?null:await pipelineLatestJourney(id);
+   if(existing?.status==='failed')throw Error('A previous evaluation failed. Please review the error and explicitly start a new attempt.');
+   const journey=existing||await api('/journeys/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({candidate_id:id,job_id:pipeline.job.id,role_title:pipeline.job.role,job_description:pipeline.job.jd,job_config:pipeline.job.config})});
+   pipeline.journeys.set(id,journey);if(retry)pipeline.forceReevaluation=null;
+   const verified=await pipelineLatestJourney(id);
+   if(!verified?.evaluation){
+    const detail=verified?.checkpoint_error||verified?.error||'The evaluation checkpoint has not returned an assessment.';
+    progress.done('Evaluation not ready: '+detail,true);
+    const refresh=make('button','↻ Check evaluation status','btn secondary-btn');refresh.type='button';refresh.onclick=async()=>{refresh.disabled=true;try{const latest=await pipelineLatestJourney(id);if(latest?.evaluation){progress.done('✓ Evaluation ready for approval');refresh.remove();const action=profileAction('Review candidate & interview questions',async()=>{pipelineStep(4);await pipelineReviewRender()},'primary-btn');panel.append(action);$('pipelineReviewNext').hidden=false;}else progress.done('Still unavailable: '+(latest?.checkpoint_error||latest?.error||latest?.status||'processing'),true)}catch(e){progress.done('Status check failed: '+e.message,true)}finally{refresh.disabled=false}};panel.append(refresh);
+    continue;
+   }
+   progress.done('✓ Step 3/3 · Evaluation saved and ready for approval');success++;
+   const action=profileAction('Review candidate & interview questions',async()=>{pipelineStep(4);await pipelineReviewRender()},'primary-btn');panel.append(action);
+  }catch(err){progress.done('Evaluation failed: '+err.message,true)}
+ }
+ btn.disabled=false;$('pipelineReviewNext').hidden=success===0;
+ msg('pipelineScreenMessage',success+' of '+selectedIds.length+' evaluations verified as ready for approval.');
+ await loadCandidates();
+};
 function pipelineSkillChips(parent,values,empty){
  const wrap=make('div',null,'review-chip-row');
  if(!values?.length)wrap.append(make('span',empty,'muted'));
@@ -554,9 +607,10 @@ async function pipelineReviewRender(){
    const attemptNumber=journeys.filter(x=>x.job_id===pipeline.job.id).length;card.append(make('p','Evaluation attempt '+attemptNumber+' · Status: '+j.status.replaceAll('_',' '),'muted'));const savedDecisions=await api('/hiring/journeys/'+encodeURIComponent(j.id)+'/decisions');if(savedDecisions.length){const latest=savedDecisions[savedDecisions.length-1];card.append(pipelineStatusBadge(latest.decision),make('p','Decision reason: '+latest.notes,'muted'));}
    pipelineEvaluationCard(card,j);
    if(!j.evaluation){
-    card.append(make('p','AI evaluation is still pending or its checkpoint could not be read. Approval is unavailable until the evaluation completes.','error'));
+    card.append(make('p',j.evaluation_state==='checkpoint_unavailable'?'Saved evaluation checkpoint cannot be read. Check backend logs and database connectivity.':j.status==='failed'?'AI evaluation failed. Check the error below.':'AI evaluation is still processing. Approval will be available when the assessment is saved.','error'));
+    if(j.checkpoint_error)card.append(make('p','Checkpoint error: '+j.checkpoint_error,'error'));
     if(j.error)card.append(make('p','Backend error: '+j.error,'error'));
-    const refresh=make('button','Refresh evaluation status','btn secondary-btn');refresh.type='button';refresh.onclick=()=>pipelineReviewRender();card.append(refresh);
+    const refresh=make('button','↻ Check evaluation status','btn secondary-btn');refresh.type='button';refresh.onclick=()=>pipelineReviewRender();card.append(refresh);
    }
    // Questions and approval are independent API calls: one failure must not hide the other.
    try{
@@ -570,8 +624,8 @@ async function pipelineReviewRender(){
    }catch(questionError){card.append(make('p','Questions unavailable: '+questionError.message,'error'))}
    const approval=await api('/hiring/journeys/'+encodeURIComponent(j.id)+'/approval');
    if(!approval.decision){
-    card.append(make('h4','Human review decision'));
-    if(!j.evaluation)card.append(make('p','Complete the AI evaluation before approving or rejecting.','muted'));
+    card.append(make('h4','Evaluation Decision'));
+    if(!j.evaluation)card.append(make('p',j.evaluation_state==='processing'?'⏳ Evaluation in progress — approval is locked until the assessment is saved.':'Evaluation not ready — approval is locked. Use Check evaluation status above.','muted'));
     for(const [value,label] of [['approve','Approve for interview'],['reject','Reject candidate']]){
      const btn=make('button',label,'btn '+(value==='approve'?'primary-btn':'danger-btn'));btn.type='button';btn.disabled=!j.evaluation;
      btn.onclick=async()=>{if(!confirm(label+'?'))return;btn.disabled=true;try{await api('/hiring/journeys/'+encodeURIComponent(j.id)+'/approval',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({decision:value})});await pipelineReviewRender()}catch(e){alert(e.message)}finally{btn.disabled=false}};card.append(btn)
@@ -592,10 +646,10 @@ async function pipelineInterviewRender(candidateId,journeyId){
  const c=allCandidates.find(x=>x.id===candidateId);root.append(make('h3',c?.name||'Candidate'));
  try{
   const approval=await api('/hiring/journeys/'+encodeURIComponent(journeyId)+'/approval');
-  if(!approval.decision){root.append(make('p','Human review is required before interview.','error'));return}
+  if(!approval.decision){root.append(make('p','Evaluation decision is required before interview.','error'));return}
   const questionsData=approval.decision==='approve'?await api('/hiring/journeys/'+encodeURIComponent(journeyId)+'/questions'):{questions:[],source:'not_applicable'};
   const questions=(questionsData.questions||[]).map(q=>typeof q==='string'?q:(q.question||q.text||JSON.stringify(q)));
-  root.append(make('p',approval.decision==='approve'?'Interview questions · '+questions.length+' · '+(questionsData.source==='ai'?'AI-generated':'Based on saved evaluation, no extra AI call'):'Candidate rejected during human review; interview not applicable.','muted'));
+  root.append(make('p',approval.decision==='approve'?'Interview questions · '+questions.length+' · '+(questionsData.source==='ai'?'AI-generated':'Based on saved evaluation, no extra AI call'):'Candidate rejected during approval; interview not applicable.','muted'));
   root.append(make('h4','Mark each interview question as Answered or Unanswered'));
   const list=make('div',null,'interview-question-list');root.append(list);
   const decisionSection=make('div',null,'interview-decision-section');root.append(decisionSection);
@@ -687,10 +741,10 @@ try{const saved=JSON.parse(localStorage.getItem(pipelineKey)||'null');if(saved?.
 // Persisted jobs are available even when this browser's draft has been cleared.
 async function pipelineLoadJobSuggestions(){
  const root=$('pipelineJobSuggestions');root.replaceChildren();
- try{const jobs=await api('/hiring/jobs');if(!jobs.length){root.append(make('p','No jobs yet. Open Define Job to create your first role.','muted'));return}
+ try{const allJobs=await api('/hiring/jobs');if(pipeline.job?.id){const current=allJobs.find(j=>j.id===pipeline.job.id);if(!current||current.status!=='active'){pipeline.job=null;pipeline.selected.clear();pipeline.journeys.clear();pipelineSave()}}const jobs=allJobs.filter(j=>j.status!=='archived');if(!jobs.length){root.append(make('p','No jobs yet. Open Define Job to create your first role.','muted'));return}
  for(const job of jobs){const active=pipeline.job?.id===job.id;const card=make('button',null,'job-suggestion '+(active?'job-suggestion-active':''));card.type='button';
- const title=make('strong',job.title),detail=make('span',(job.min_years||0)+'+ years · '+((job.job_config||{}).technology||'Technology role'),'muted');
- card.append(make('span',active?'✓ ACTIVE JOB':'SELECT JOB','job-choice-label'),title,detail);card.onclick=async()=>{
+ const expired=job.status==='expired';const title=make('strong',job.title),detail=make('span',(job.min_years||0)+'+ years · '+((job.job_config||{}).technology||'Technology role')+(expired?' · EXPIRED':'')+(job.expires_at?' · Closes '+new Date(job.expires_at).toLocaleString():''),'muted');card.disabled=expired;
+ card.append(make('span',expired?'EXPIRED':active?'✓ ACTIVE JOB':'SELECT JOB','job-choice-label'),title,detail);card.onclick=async()=>{
  pipeline.job={id:job.id,role:job.title,jd:job.description,years:job.min_years,config:job.job_config};pipeline.selected.clear();pipeline.journeys.clear();pipelineSave();
  $('pipelineRole').value=job.title;$('pipelineJD').value=job.description;$('pipelineYears').value=job.min_years;window.pipelineBuilder.restore(job.job_config);
  $('pipelineRoleSummary').textContent=job.title+' · '+job.min_years+'+ years';await pipelineLoadJobSuggestions();await pipelineCandidatesRender();pipelineStep(2);navigate('pipeline');};root.append(card)}
@@ -698,3 +752,20 @@ async function pipelineLoadJobSuggestions(){
 }
 pipelineLoadJobSuggestions();
 pipelineStep(2);
+
+// Admin job controls: all changes require the existing admin API key.
+async function loadAdminJobManagement(){
+ const root=$('adminJobsList');root.replaceChildren(make('p','Loading saved jobs…','muted'));
+ try{const jobs=await api('/hiring/jobs');root.replaceChildren();if(!jobs.length){root.append(make('p','No saved jobs.','muted'));return}
+  for(const job of jobs){const card=make('div',null,'job-admin-row');const info=make('div');info.append(make('strong',job.title+' · '+job.status.toUpperCase()),make('small','Job ID: '+job.id));
+   const date=make('input');date.type='datetime-local';date.setAttribute('aria-label','Expiry for '+job.title);if(job.expires_at){const d=new Date(job.expires_at);date.value=new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16)}
+   const save=make('button','Save expiry','btn secondary-btn');save.type='button';save.onclick=async()=>{try{await api('/hiring/admin/jobs/'+job.id+'/expiry',{method:'PUT',headers:{...adminHeaders(),'Content-Type':'application/json'},body:JSON.stringify({expires_at:date.value?new Date(date.value).toISOString():null})});adminResult('Expiry saved for job '+job.id);await loadAdminJobManagement();await pipelineLoadJobSuggestions()}catch(e){adminResult(e.message,true)}};
+   const archive=make('button',job.status==='archived'?'Restore job':'Remove from active list','btn secondary-btn');archive.type='button';archive.onclick=async()=>{if(!confirm((job.status==='archived'?'Restore':'Archive')+' job '+job.title+' ('+job.id+')? Candidate history will be retained.'))return;try{await api('/hiring/admin/jobs/'+job.id+'/'+(job.status==='archived'?'restore':'archive'),{method:'POST',headers:adminHeaders()});adminResult('Job updated.');if(pipeline.job?.id===job.id&&job.status!=='archived'){pipeline.job=null;pipeline.selected.clear();pipelineSave()}await loadAdminJobManagement();await pipelineLoadJobSuggestions()}catch(e){adminResult(e.message,true)}};
+   card.append(info,date,save,archive);root.append(card)
+  }
+ }catch(e){root.replaceChildren(make('p','Could not load jobs: '+e.message,'error'))}
+}
+$('loadAdminJobs').addEventListener('click',loadAdminJobManagement);
+const initialPage=routeFromUrl();
+history.replaceState({page:initialPage},'',canonicalPath(initialPage));
+navigate(initialPage,{updateUrl:false});

@@ -1,3 +1,4 @@
+from datetime import datetime,timezone
 import os
 from contextlib import asynccontextmanager
 from uuid import uuid4, UUID
@@ -115,9 +116,10 @@ def start_candidate_journey(payload: JourneyStart, request: Request):
     if payload.job_id:
         from app.db.store import connect
         with connect() as conn:
-            job=conn.execute('SELECT title,description FROM hiring_jobs WHERE id=%s',(payload.job_id,)).fetchone()
+            job=conn.execute('SELECT title,description,expires_at,archived_at FROM hiring_jobs WHERE id=%s',(payload.job_id,)).fetchone()
             assigned=conn.execute('SELECT 1 FROM hiring_job_candidates WHERE job_id=%s AND candidate_id=%s',(payload.job_id,payload.candidate_id)).fetchone()
         if not job or not assigned:raise HTTPException(409,'Candidate must be associated with the saved job')
+        if job['archived_at'] or (job['expires_at'] and job['expires_at'] <= datetime.now(timezone.utc)):raise HTTPException(409,'Job is expired or archived')
         if job['title']!=payload.role_title or job['description']!=payload.job_description:raise HTTPException(409,'Job description does not match saved job')
     workflow_id=str(uuid4())
     register_journey(workflow_id,candidate_id,payload.role_title,payload.job_description,payload.job_config.model_dump() if payload.job_config else None,payload.job_id)
@@ -198,6 +200,29 @@ def candidate_details(candidate_id: UUID):
 from pathlib import Path
 from fastapi.staticfiles import StaticFiles
 FRONTEND_DIR=Path(__file__).resolve().parents[1] / 'frontend'
+from fastapi.responses import FileResponse
+
+# Client-side pages are served from the same SPA entry point. Static assets remain
+# available through the /dashboard mount below.
+_DASHBOARD_ROUTES = ('define-job','pipeline','candidates','selected','admin',
+                     'overview','discovery','team','comparison','evaluation','mission','approvals','jobs','home')
+# Register static asset routes BEFORE the one-segment SPA route.
+# Otherwise /dashboard/styles.css and /dashboard/app.js are treated as pages
+# and return index.html, leaving the dashboard unstyled and uninitialized.
+@app.get('/dashboard/styles.css', include_in_schema=False)
+def dashboard_styles():
+    return FileResponse(FRONTEND_DIR / 'styles.css', media_type='text/css')
+
+@app.get('/dashboard/app.js', include_in_schema=False)
+def dashboard_script():
+    return FileResponse(FRONTEND_DIR / 'app.js', media_type='application/javascript')
+
+@app.get('/dashboard/{page}', include_in_schema=False)
+def dashboard_page(page: str):
+    if page not in _DASHBOARD_ROUTES:
+        raise HTTPException(status_code=404, detail='Dashboard page not found')
+    return FileResponse(FRONTEND_DIR / 'index.html')
+
 app.mount('/dashboard',StaticFiles(directory=FRONTEND_DIR,html=True),name='dashboard')
 
 from app.resume_intelligence import router as resume_intelligence_router

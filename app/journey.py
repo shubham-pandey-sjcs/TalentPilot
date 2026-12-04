@@ -49,7 +49,10 @@ def journey_detail(graph,row):
         result['evidence']=snap['state'].get('evidence',{}).get(str(row['candidate_id']),[])
         result['approval']=snap['state'].get('approval')
         result['next_nodes']=snap['next_nodes']
-    except Exception:
+        result['evaluation_state']='ready' if result['evaluation'] else ('failed' if row['status']=='failed' else 'processing')
+    except Exception as exc:
+        result['checkpoint_error']=type(exc).__name__ + ': ' + str(exc)[:250]
+        result['evaluation_state']='failed' if row['status']=='failed' else 'checkpoint_unavailable'
         result['stage']=row['status']
         result['evaluation']=None
         result['questions']=[]

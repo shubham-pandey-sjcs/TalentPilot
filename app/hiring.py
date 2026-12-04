@@ -1,7 +1,9 @@
 """Persisted job requisitions and human-reviewed interview responses."""
 from uuid import UUID,uuid4
 import hashlib
-from fastapi import APIRouter,HTTPException,Request
+from fastapi import APIRouter,HTTPException,Request,Depends
+from datetime import datetime,timezone
+from app.retention import require_admin
 from pydantic import BaseModel,Field
 from psycopg.types.json import Jsonb
 from app.job_builder import JobConfig
@@ -13,6 +15,7 @@ class JobInput(BaseModel):
     description:str=Field(min_length=20)
     min_years:int=Field(ge=0,le=40,default=0)
     job_config:JobConfig|None=None
+    expires_at:datetime|None=None
 class InterviewInput(BaseModel):
     question:str=Field(min_length=3)
     answer:str=''  # Empty is valid only for explicitly unanswered questions
@@ -27,6 +30,8 @@ def setup_hiring():
     with connect() as conn:
         conn.execute("""CREATE TABLE IF NOT EXISTS hiring_jobs(id UUID PRIMARY KEY,title TEXT NOT NULL,description TEXT NOT NULL,min_years INT NOT NULL DEFAULT 0,created_at TIMESTAMPTZ DEFAULT now())""")
         conn.execute("ALTER TABLE hiring_jobs ADD COLUMN IF NOT EXISTS job_config JSONB")
+        conn.execute("ALTER TABLE hiring_jobs ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ")
+        conn.execute("ALTER TABLE hiring_jobs ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ")
         conn.execute("""CREATE TABLE IF NOT EXISTS hiring_job_candidates(job_id UUID NOT NULL REFERENCES hiring_jobs(id) ON DELETE CASCADE,candidate_id UUID NOT NULL REFERENCES candidates(id) ON DELETE CASCADE,created_at TIMESTAMPTZ DEFAULT now(),PRIMARY KEY(job_id,candidate_id))""")
         conn.execute("""CREATE TABLE IF NOT EXISTS hiring_interview_answers(id UUID PRIMARY KEY,journey_id UUID NOT NULL REFERENCES candidate_journeys(id) ON DELETE CASCADE,question TEXT NOT NULL,answer TEXT NOT NULL,reviewer_notes TEXT NOT NULL DEFAULT '',rating INT CHECK(rating BETWEEN 1 AND 5),created_at TIMESTAMPTZ DEFAULT now())""")
         conn.execute("ALTER TABLE hiring_interview_answers ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'answered'")
@@ -52,15 +57,42 @@ def setup_hiring():
 @router.post('/jobs',status_code=201)
 def create_job(payload:JobInput):
     with connect() as conn:
-        return conn.execute('INSERT INTO hiring_jobs(id,title,description,min_years,job_config) VALUES (%s,%s,%s,%s,%s) RETURNING id::text AS id,title,description,min_years,job_config,created_at',(uuid4(),payload.title,payload.description,payload.min_years,Jsonb(payload.job_config.model_dump()) if payload.job_config else None)).fetchone()
+        return conn.execute('INSERT INTO hiring_jobs(id,title,description,min_years,job_config,expires_at) VALUES (%s,%s,%s,%s,%s,%s) RETURNING id::text AS id,title,description,min_years,job_config,created_at,expires_at',(uuid4(),payload.title,payload.description,payload.min_years,Jsonb(payload.job_config.model_dump()) if payload.job_config else None,payload.expires_at)).fetchone()
 @router.get('/jobs')
 def jobs():
     with connect() as conn:
-        return conn.execute('SELECT id::text AS id,title,description,min_years,job_config,created_at FROM hiring_jobs ORDER BY created_at DESC').fetchall()
+        return conn.execute("""SELECT id::text AS id,title,description,min_years,job_config,created_at,expires_at,archived_at,
+            CASE WHEN archived_at IS NOT NULL THEN 'archived' WHEN expires_at IS NOT NULL AND expires_at <= now() THEN 'expired' ELSE 'active' END AS status
+            FROM hiring_jobs ORDER BY created_at DESC""").fetchall()
+class JobExpiryInput(BaseModel):
+    expires_at:datetime|None=None
+
+@router.put('/admin/jobs/{job_id}/expiry',dependencies=[Depends(require_admin)])
+def set_job_expiry(job_id:UUID,payload:JobExpiryInput):
+    with connect() as conn:
+        row=conn.execute('UPDATE hiring_jobs SET expires_at=%s WHERE id=%s RETURNING id::text AS id,expires_at',(payload.expires_at,job_id)).fetchone()
+    if not row:raise HTTPException(404,'Job not found')
+    return row
+
+@router.post('/admin/jobs/{job_id}/archive',dependencies=[Depends(require_admin)])
+def archive_job(job_id:UUID):
+    with connect() as conn:
+        row=conn.execute('UPDATE hiring_jobs SET archived_at=now() WHERE id=%s RETURNING id::text AS id,archived_at',(job_id,)).fetchone()
+    if not row:raise HTTPException(404,'Job not found')
+    return row
+
+@router.post('/admin/jobs/{job_id}/restore',dependencies=[Depends(require_admin)])
+def restore_job(job_id:UUID):
+    with connect() as conn:
+        row=conn.execute('UPDATE hiring_jobs SET archived_at=NULL WHERE id=%s RETURNING id::text AS id',(job_id,)).fetchone()
+    if not row:raise HTTPException(404,'Job not found')
+    return row
+
 @router.post('/jobs/{job_id}/candidates/{candidate_id}',status_code=201)
 def assign_candidate(job_id:UUID,candidate_id:UUID):
     with connect() as conn:
         if not conn.execute('SELECT 1 FROM hiring_jobs WHERE id=%s',(job_id,)).fetchone():raise HTTPException(404,'Job not found')
+        if conn.execute('SELECT 1 FROM hiring_jobs WHERE id=%s AND (archived_at IS NOT NULL OR (expires_at IS NOT NULL AND expires_at <= now()))',(job_id,)).fetchone():raise HTTPException(409,'Job is expired or archived')
         if not conn.execute('SELECT 1 FROM candidates WHERE id=%s',(candidate_id,)).fetchone():raise HTTPException(404,'Candidate not found')
         conn.execute('INSERT INTO hiring_job_candidates(job_id,candidate_id) VALUES (%s,%s) ON CONFLICT DO NOTHING',(job_id,candidate_id))
     return {'job_id':str(job_id),'candidate_id':str(candidate_id)}
