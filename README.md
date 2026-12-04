@@ -1,10 +1,10 @@
-# TalentPilot AI — Phase 2
+# TalentPilot AI
 
 LangGraph + Gemini + pgvector + PDF resume ingestion. Five nodes, durable PostgreSQL checkpoints, human approval and simulated outreach.
 
 ## Upgrade from Phase 1 (Windows PowerShell)
 
-**Back up your Phase 1 folder and database before upgrading.** The archive is a complete replacement project; copy it into a new folder `talentpilot-phase2`.
+**Back up your Phase 1 folder and database before upgrading.** The archive is a complete replacement project; copy it into a new folder `talentpilot`.
 
 1. Copy `.env.example` to `.env`; insert a Gemini API key. Do not commit `.env`.
 2. `docker compose up -d` — uses `pgvector/pgvector:pg16`, compatible with an existing PostgreSQL 16 data volume if you retain the original Compose project/volume. To retain your Phase 1 volume, run Compose from the original project folder with the updated compose file; otherwise a new project folder creates a new database volume.
